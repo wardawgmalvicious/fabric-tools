@@ -78,13 +78,20 @@ fails the check. The body restates none of it, and landing deletes the
 brief in the commit that finishes its work, dropping its name from every
 other `blocked-by`; git history is the archive.
 
-The view comes from agent-config's `scripts/handoff-status.py`, run by path
-from this repo's root. It reads and never writes, `--check` exits 1 on a
-bad value, and a worktree named after a brief's filename stem shows that
-brief as in flight:
+Two keys are optional and say how to work a brief: `work-model`, one of
+`haiku`, `sonnet`, `opus` or `fable` (an alias, never a dated ID), and
+`work-effort`, one of `low`, `medium`, `high`, `xhigh` or `max`. Leave
+either out for the session's default; any other value fails the check.
+
+The view comes from the `triage-inbox` skill's `scripts/handoff-status.py`,
+run by path from this repo's root. It reads and never writes, `--check`
+exits 1 on a bad value, and a worktree named after a brief's filename stem
+shows that brief as in flight. No hook here runs `--check`, so run it
+before committing a brief:
 
 ```bash
-uv run --no-project <agent-config>/scripts/handoff-status.py . --no-inbox
+uv run --no-project ~/.claude/skills/triage-inbox/scripts/handoff-status.py . --no-inbox
+uv run --no-project ~/.claude/skills/triage-inbox/scripts/handoff-status.py . --check --no-inbox
 ```
 
 **A brief is committed, so it is public** — unlike the note it is usually
