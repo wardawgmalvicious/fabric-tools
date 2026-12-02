@@ -50,56 +50,15 @@ Review the unpushed commits first (`git log -p @{u}..`), and if they are clean, 
 
 ## Handoff briefs
 
-Work that will outlive one session is written up as a brief,
-`docs/handoffs/execute/<subject>.md` — named for its subject, with no date
-or number, because the filename is the link target. The first one arrived
-on 2026-10-12 and created the directory.
-**Each brief holds its own state in frontmatter and no file lists the
-queue**, so starting or landing one edits nothing a parallel session is
-also editing:
+Handoff briefs are issues on the repo's board, filed by `file-issue`, and
+`.claude/rules/handoff-briefs.md` has their keys, the landing and the command that prints the queue.
 
-```yaml
----
-status: open
-priority: 2
-needs: []
-blocked-by: []
-written: 2026-09-30
----
-```
-
-`status` is `open` or `deferred`, and `deferred` adds a `reopen-when:`
-trigger. `priority` is `1` now, `2` next, `3` later — buckets with no order
-inside one, so briefs sharing a bucket can run in parallel. `needs` lists
-what a session cannot supply (`user`, `tenant`, `desktop`, or a short
-phrase) and `blocked-by` lists brief filenames beside this one. Plain
-`key: value` or `key: [a, b]` only — a trailing comment or a quoted value
-fails the check. The body restates none of it, and landing deletes the
-brief in the commit that finishes its work, dropping its name from every
-other `blocked-by`; git history is the archive.
-
-Two keys are optional and say how to work a brief: `work-model`, one of
-`haiku`, `sonnet`, `opus` or `fable` (an alias, never a dated ID), and
-`work-effort`, one of `low`, `medium`, `high`, `xhigh` or `max`. Leave
-either out for the session's default; any other value fails the check.
-
-The view comes from the `triage-inbox` skill's `scripts/handoff-status.py`,
-run by path from this repo's root. It reads and never writes, `--check`
-exits 1 on a bad value, and a worktree named after a brief's filename stem
-shows that brief as in flight. No hook here runs `--check`, so run it
-before committing a brief:
-
-```bash
-uv run --no-project ~/.claude/skills/triage-inbox/scripts/handoff-status.py . --no-inbox
-uv run --no-project ~/.claude/skills/triage-inbox/scripts/handoff-status.py . --check --no-inbox
-```
-
-**A brief is committed, so it is public** — unlike the note it is usually
-triaged from, since `~/handoff-inbox/fabric-tools/` is private and may be
-raw. Cite client material by kind, never by name; identity-guard reads only
-its list. `docs/handoffs/execute/README.md`, which arrived with the first
-brief, holds no queue: it declares direction (local, inbound or both), what
-public means for scrubbing, and whether these briefs are the whole backlog.
+**A brief is public once filed** — unlike the note it is usually triaged
+from, since `~/handoff-inbox/fabric-tools/` is private and may be raw.
+Cite client material by kind, never by name; the identity denylist
+`file-issue` checks reads only its list. `docs/handoffs/execute/README.md`
+holds no queue: it declares direction (local, inbound or both), what
+public means for scrubbing, and whether the board is the whole backlog.
 
 ## The notebook-metadata invariant (most important rule)
 
