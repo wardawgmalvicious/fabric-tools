@@ -1,6 +1,7 @@
 # Claude Code (commit shared .claude/settings.json; keep personal overrides local)
 .claude/*
 !.claude/settings.json
+!.claude/rules/
 
 # Python
 __pycache__/
