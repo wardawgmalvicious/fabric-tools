@@ -1,5 +1,5 @@
 {
-  "_comment": "Managed by repo-settings.ps1, from the recreate-repo skill (-Export / -Check / -Apply). Visibility and the social preview image are deliberately not here; see the script header.",
+  "_comment": "Managed by repo-settings.ps1, from the audit-repo skill (-Export / -Check / -Apply). Visibility and the social preview image are deliberately not here; see the script header.",
   "_repo": "wardawgmalvicious/fabric-tools",
   "repository": {
     "description": "SP-first, parameterized Microsoft Fabric notebooks, local CLI wrappers and Git-sync templates - built to slot into CI/CD rather than portal clicks.",
@@ -9,8 +9,8 @@
     "has_wiki": true,
     "has_discussions": false,
     "allow_merge_commit": true,
-    "allow_squash_merge": true,
-    "allow_rebase_merge": true,
+    "allow_squash_merge": false,
+    "allow_rebase_merge": false,
     "allow_auto_merge": false,
     "allow_update_branch": false,
     "delete_branch_on_merge": true,
@@ -54,5 +54,28 @@
       "can_approve_pull_request_reviews": false
     }
   },
-  "rulesets": []
+  "rulesets": [
+    {
+      "name": "Default-Branch-Guard",
+      "target": "branch",
+      "enforcement": "active",
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "~DEFAULT_BRANCH"
+          ]
+        }
+      },
+      "rules": [
+        {
+          "type": "deletion"
+        },
+        {
+          "type": "non_fast_forward"
+        }
+      ],
+      "bypass_actors": []
+    }
+  ]
 }
