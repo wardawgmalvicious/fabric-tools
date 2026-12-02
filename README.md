@@ -34,6 +34,7 @@ fabric-tools/
 │   ├── .env.sample
 │   ├── cosmos.sh
 │   ├── dax.sh
+│   ├── fabric-get.sh
 │   ├── ido.sh
 │   ├── kql.sh
 │   ├── lake.sh

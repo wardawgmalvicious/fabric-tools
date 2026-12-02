@@ -12,6 +12,7 @@ These are templates. Copy them into a client repo at `scripts/data/` and use the
 | [lake.sh](lake.sh) | DuckDB wrapper for OneLake Delta tables. Pre-loads the `delta` and `azure` extensions and creates an Azure secret bound to the Azure CLI credential chain, running `az login` itself if there isn't a usable one. |
 | [kql.sh](kql.sh) | `curl` + `jq` wrapper around the Kusto query REST API for any AAD-authenticated KQL endpoint — Fabric Eventhouse / KQL database, Azure Data Explorer, Log Analytics ADX proxy. Reads `KUSTO_CLUSTER_URI` and named `KUSTO_DATABASE_<NAME>` entries from `.env`, then authenticates with the Azure CLI token, running `az login` itself if there isn't a usable one. `-e` picks a database entry, `-d` passes a database through raw, `-l` lists what's configured. |
 | [dax.sh](dax.sh) | `curl` + `jq` wrapper around the Power BI `executeQueries` REST API — runs DAX against a **published** semantic model and prints the result as a table. Reads `PBI_WORKSPACE_ID` and `PBI_SEMANTIC_MODEL_ID`/`_NAME` from `.env`, then authenticates with the Azure CLI token, running `az login` itself if there isn't a usable one. `-q`/`-i`/stdin take the query, `-m` picks the model by display name or GUID, `-s` runs a canned model-metadata query, `-u` impersonates a user to test RLS, `-l` lists the workspace's models. |
+| [fabric-get.sh](fabric-get.sh) | `curl` + `jq` wrapper for one read-only GET on the Fabric REST API, built so a client repo can allow it to an agent by one permission rule, which no rule on `az rest` can safely do (see *why not `az rest`* below). Takes one path relative to `/v1`, or a full `continuationUri` back; any host but `api.fabric.microsoft.com` is refused. `{workspace}` in the path is replaced from `PBI_WORKSPACE_ID`, `-E` picks the environment, `-l` lists the workspaces you can see. Authenticates with the Azure CLI token, running `az login` itself if there isn't a usable one, and prints the response body for `jq`. |
 | [report-png.sh](report-png.sh) | `curl` + `jq` wrapper around the Power BI `exportToFile` REST API — renders a **published** report's pages to PNG (or PDF) files server-side, no Power BI Desktop involved. Reads `PBI_WORKSPACE_ID` from `.env`, then authenticates with the Azure CLI token, running `az login` itself if there isn't a usable one. `-r` picks the report by display name or GUID, `-p` a single page, `-f PDF` the format fallback, `-l` lists the workspace's reports. Built as the visual-verification step of an AI-driven report-authoring loop: publish PBIR edits → export PNGs → the agent reviews the rendered pages. |
 | [ido.sh](ido.sh) | `curl` + `jq` wrapper around the Infor ION REST IDO API — a read-only probe against a Syteline (CloudSuite Industrial) entity, the interactive half of [integration/nb_syteline_ingest.ipynb](../integration/nb_syteline_ingest.ipynb). Reads ION connection details and `KEY_VAULT_URI` from `.env` and the four ION credentials from Key Vault. With no `-p`/`-f`/`-o` it reconstructs the *registered* request from the notebook's `ingest.Control` table, so a bare `ido.sh <Entity>` is the production read rather than an approximation of it. `-n` caps rows, `-w` windows by change date, `-c` finds which property the IDO is rejecting, `-i` reads the IDO's definition (its key and every property) instead of rows, `-r` emits raw JSON, `-l` lists registered entities. |
 | [cosmos.sh](cosmos.sh) | `curl` + `jq` wrapper around the Cosmos DB REST API — a read-only reader of a **live** Cosmos DB in Fabric container: queries, point reads, container listings. Reads named `COSMOS_DATABASE_<NAME>` entries (item display names) from `.env` and looks each item's endpoint up through the Fabric API, then authenticates with the Azure CLI token, running `az login` itself if there isn't a usable one. `-c` picks the container, `-p`/`-P` scope to a partition key, `-k` reads one item by id, `-n` caps the items read, `-t` prints a table, `-r` the raw pages, `-l` lists entries and containers. Prints one JSON document per line and the RU total on stderr. |
@@ -90,6 +91,39 @@ Limits are the price ([API reference](https://learn.microsoft.com/rest/api/power
 As with `kql.sh`, a bad query is a real HTTP 400 — but a query that *ran* and then blew a service limit comes back **200 with the error in the body**, so the script checks both channels.
 
 `-s tables|columns|measures|relationships` runs a canned `INFO.VIEW.*` query projected down to the columns worth reading in a terminal — `-s columns` gives table/column/data type/summarize-by across the whole model, which is the fastest answer to "what exists and how is it typed". Note a doc-vs-reality gap here: the executeQueries reference lists INFO functions as unsupported on this endpoint, but that sentence is stale — `INFO.VIEW.*` queries are accepted and return normally (verified against a Direct Lake model on a Fabric capacity). The real constraint is permissions: INFO functions need semantic model admin rights, and `INFO.VIEW.*` blanks `[Expression]` for users without write permission — a measures listing with empty formulas means read-only access, not an empty model. If `-s` does fail, suspect permissions before support, and fall back to the Fabric `getDefinition` (TMDL) route.
+
+### fabric-get.sh — why not `az rest`
+
+**No Claude Code permission rule on `az rest` is safe**, so every Fabric
+read an agent makes through it prompts. A rule such as
+`Bash(az rest --method get *)` fails two ways:
+
+- `az rest` keeps the **last** `--method` it is given, so the rule also
+  approves a command that appends `--method post`:
+  `az rest --method get --method post` logged `Request method: 'POST'`
+  under `--debug` (measured 2026-10-27).
+- `--resource` attaches the Fabric token to whatever `--url` names, so
+  even a real GET can send that token to another host.
+
+`fabric-get.sh` closes both. The method is always GET, with no body and
+no header but the bearer; the host is pinned to
+`https://api.fabric.microsoft.com/`, and the trailing slash is
+load-bearing, since without it `…microsoft.com.example.com` and
+`…microsoft.com@host` would pass; the only input is one path; and the
+token reaches `curl` on stdin. A client repo can then allow
+`Bash(scripts/data/fabric-get.sh *)` in its `.claude/settings.json`.
+**Keep it that narrow**: a flag that changes the method, the host or the
+headers reopens the hole, as the script's header says. Writes stay on
+`az rest`, where they prompt.
+
+How far this has been checked: in a client repo on 2026-10-26, `-l`
+listed workspaces, and `{workspace}` resolved under the default
+environment and `-E dev`, returning Git status and a typed item list; a
+bad workspace GUID printed Fabric's `BadRequest` and exited 1. Here, with
+no tenant, shellcheck passes and nine inputs are refused with exit 1
+before any login: a lookalike host, a userinfo host, another host,
+`--method post`, a path with a space, one with a quote, two paths,
+`{workspace}` with no `.env`, and `-l` with a path (2026-12-01).
 
 ### ido.sh — the registered request, not an approximation of it
 
@@ -233,6 +267,7 @@ All scripts piggyback on your Azure CLI session. Each needs a token for a *diffe
 | `lake.sh` | `https://storage.azure.com/` | DuckDB secret with `PROVIDER credential_chain, CHAIN 'cli'` |
 | `report-png.sh` | `https://analysis.windows.net/powerbi/api` | `az account get-access-token --resource <audience>` |
 | `dax.sh` | `https://analysis.windows.net/powerbi/api` | `az account get-access-token --resource <audience>` |
+| `fabric-get.sh` | `https://api.fabric.microsoft.com` | `az account get-access-token --resource <audience>` |
 | `ido.sh` | `https://vault.azure.net` (plus `https://database.windows.net/` via `sql.sh` for the control lookup) | `az account get-access-token --resource <audience>`; the Azure token only *fetches* the ION credentials, which mint a separate ION bearer |
 | `cosmos.sh` | `https://cosmos.azure.com` (plus `https://api.fabric.microsoft.com` for the endpoint lookup) | `az account get-access-token --resource <audience>`, sent in Cosmos's `type=aad` `Authorization` form rather than as a bearer |
 
@@ -241,9 +276,9 @@ No SAS keys, no service principal secrets, no connection-string passwords.
 `ido.sh` is the one script with a credential that is not an Azure token — the ERP's own OAuth2 service-account keys. They are never stored locally: the Azure CLI session reads them from Key Vault at run time, they reach `curl` on stdin rather than through argv (a process list is world-readable), and the variables holding them are unset as soon as they are spent.
 
 The Azure bearers take the same route: `kql.sh`, `dax.sh`,
-`report-png.sh` and `cosmos.sh` hand theirs to `curl` in a `--config -`
-block on stdin, along with any request body, so no token appears in a
-process list or in a log of process starts.
+`fabric-get.sh`, `report-png.sh` and `cosmos.sh` hand theirs to `curl`
+in a `--config -` block on stdin, along with any request body, so no
+token appears in a process list or in a log of process starts.
 
 ### All of them log you in automatically
 
@@ -296,6 +331,7 @@ az login --use-device-code --allow-no-subscriptions --scope https://api.fabric.m
    <client-repo>/scripts/data/kql.sh
    <client-repo>/scripts/data/report-png.sh
    <client-repo>/scripts/data/dax.sh
+   <client-repo>/scripts/data/fabric-get.sh
    <client-repo>/scripts/data/ido.sh          # only for a Syteline/ION source; needs sql.sh beside it
    <client-repo>/scripts/data/cosmos.sh       # only for a Cosmos DB in Fabric item
    ```
@@ -332,7 +368,7 @@ az login --use-device-code --allow-no-subscriptions --scope https://api.fabric.m
    PBI_SEMANTIC_MODEL_NAME=<SemanticModelName>
    ```
 
-   The environment is chosen by `-E <env>` on `sql.sh` / `kql.sh` / `report-png.sh` / `dax.sh` / `cosmos.sh`, else the `FAB_ENV` environment variable, else `ENV_DEFAULT` in `.env`; with none of the three set only bare keys are read (single-environment behavior, fully backward compatible). Lookup is `<ENV>_<KEY>` first, bare `<KEY>` as fallback — deployment pipelines keep item *display names* identical across stages, so typically only hosts, cluster URIs, and workspace GUIDs get prefixed while name-valued keys (`KUSTO_DATABASE_<NAME>` entries, the `/<database>` suffix inside each endpoint value) are written once. Environment names are alphanumeric only (no underscores — the key parse would be ambiguous). Point `ENV_DEFAULT` at the safe environment so reaching prod always takes an explicit `-E prod`. `lake.sh` has no environment flag — its connection details are inline in each ABFSS URL. `kql.sh` additionally accepts `-e <name>` to pick another database on the same cluster (a logging database beside the operational one), and `-d <database>` to pass one through without an entry.
+   The environment is chosen by `-E <env>` on `sql.sh` / `kql.sh` / `report-png.sh` / `dax.sh` / `fabric-get.sh` / `cosmos.sh`, else the `FAB_ENV` environment variable, else `ENV_DEFAULT` in `.env`; with none of the three set only bare keys are read (single-environment behavior, fully backward compatible). Lookup is `<ENV>_<KEY>` first, bare `<KEY>` as fallback — deployment pipelines keep item *display names* identical across stages, so typically only hosts, cluster URIs, and workspace GUIDs get prefixed while name-valued keys (`KUSTO_DATABASE_<NAME>` entries, the `/<database>` suffix inside each endpoint value) are written once. Environment names are alphanumeric only (no underscores — the key parse would be ambiguous). Point `ENV_DEFAULT` at the safe environment so reaching prod always takes an explicit `-E prod`. `lake.sh` has no environment flag — its connection details are inline in each ABFSS URL. `kql.sh` additionally accepts `-e <name>` to pick another database on the same cluster (a logging database beside the operational one), and `-d <database>` to pass one through without an entry.
 
 6. For `kql.sh`, fill in the cluster URI and one entry per KQL database:
 
@@ -351,7 +387,7 @@ az login --use-device-code --allow-no-subscriptions --scope https://api.fabric.m
 
 7. `lake.sh` takes no connection details from `.env` — workspace, lakehouse, schema, and table go inline in each ABFSS URL. The only key it reads is the optional `AZURE_TENANT_ID`, and it runs fine with no `.env` at all.
 
-8. For `report-png.sh` **and `dax.sh`**, fill in the workspace GUID (from the workspace URL — `app.powerbi.com/groups/<GUID>/...`). Both scripts read the same key, so define it once:
+8. For `report-png.sh` **and `dax.sh`**, fill in the workspace GUID (from the workspace URL — `app.powerbi.com/groups/<GUID>/...`). Both scripts read the same key, so define it once; `fabric-get.sh` reads it too, for a path's `{workspace}`:
 
    ```env
    PBI_WORKSPACE_ID=<workspace-guid>
@@ -504,6 +540,31 @@ scripts/data/dax.sh -r -q "EVALUATE INFO.VIEW.MEASURES()" | jq '.results[0].tabl
 
 Rows come back keyed by fully-qualified column name (`Sales[Amount]`), which is what the table header shows. The request always sets `includeNulls: true` — with it off the API omits null-valued keys from a row object, so rows in one result carry different key sets and the columns silently misalign; blanks render as empty cells instead.
 
+### fabric-get.sh
+
+```bash
+# The workspaces you can see (id, type, name)
+scripts/data/fabric-get.sh -l
+
+# Items in this environment's workspace, by type
+scripts/data/fabric-get.sh 'workspaces/{workspace}/items?type=DataPipeline' | jq -r '.value[].displayName'
+
+# Another environment's workspace: its Git status
+scripts/data/fabric-get.sh -E dev 'workspaces/{workspace}/git/status'
+
+# Any GET path, with or without the leading /v1
+scripts/data/fabric-get.sh /v1/workspaces/<guid>/items/<guid>/jobs/instances
+
+# The next page of a list: pass its continuationUri straight back
+scripts/data/fabric-get.sh "$(scripts/data/fabric-get.sh workspaces | jq -r '.continuationUri // empty')"
+```
+
+A non-2xx answer prints Fabric's `errorCode: message` on stderr and
+exits 1. To let an agent run it unprompted, allow
+`Bash(scripts/data/fabric-get.sh *)` in the client repo's
+`.claude/settings.json`; see
+[why not `az rest`](#fabric-getsh--why-not-az-rest).
+
 ### report-png.sh
 
 ```bash
@@ -634,6 +695,9 @@ keys with `-h`; read that rather than guess at a flag.
   calculated columns and measures apply: what a report will show, where
   `sql.sh` and `lake.sh` read the tables beneath it. Run `-s columns` or
   `-s measures` before writing a measure.
+- `fabric-get.sh` — one GET on the Fabric REST API, read-only: a path
+  relative to `/v1`, `{workspace}` for this environment's workspace. Use
+  it rather than `az rest --method get`.
 - `report-png.sh` — a published report's pages as PNG files; run it after
   publishing a report edit, then read the PNGs.
 - `ido.sh` — a Syteline IDO through ION, read-only. `ido.sh <Entity>`
