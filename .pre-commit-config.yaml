@@ -1,0 +1,71 @@
+# The baseline the audit-repo skill scaffolds: the hooks that keep a secret
+# or a denylisted name out of a push, so the repo never needs the
+# delete-and-recreate that recreate-repo walks through.
+#
+# Three git hooks, not one: identity-guard gates the commit, its message
+# and the push. pre-commit installs only the types named here, writing no
+# hook for a stage it does not list and saying nothing, so every stage the
+# hooks use is named. default_stages keeps any hook without a stages: key on
+# pre-commit alone.
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  # This repo's own check, first as in .githooks/pre-commit: the scrubber
+  # strips workspace-bound metadata from each notebook (CLAUDE.md, "The
+  # notebook-metadata invariant"). A notebook it changes fails the run, so a
+  # range run, `pre-commit run --from-ref <ref> --to-ref HEAD`, catches a
+  # notebook committed unscrubbed. While core.hooksPath points at .githooks,
+  # no git event runs this file; .githooks/pre-commit scrubs and re-stages
+  # at commit time.
+  - repo: local
+    hooks:
+      - id: scrub-fabric-notebook
+        name: Strip workspace-bound metadata from Fabric notebooks
+        entry: pwsh -NoProfile -NonInteractive -File .githooks/scrub-fabric-notebook.ps1
+        language: system
+        files: \.ipynb$
+
+  # rev: is a full commit SHA, since a tag can be moved, in the `# frozen:`
+  # form autoupdate writes. Do not run `pre-commit autoupdate --freeze` on
+  # it: that took v8.30.0 for the newest tag, v8.30.1 being off gitleaks'
+  # default branch, and stored the tag object's SHA, not a commit
+  # (2026-10-27). To re-pin, take the `^{}` line of `git ls-remote --tags
+  # <repo> '<tag>' '<tag>^{}'` when there is one, else the plain line.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+        name: Scan staged changes for secrets (gitleaks)
+
+  # identity-guard is the user's Claude Code hook, in the hooks/ folder of
+  # the Claude Code config folder unless IDENTITY_GUARD names another copy,
+  # scanning against the user's identity denylist, which is in no repo. As a
+  # git hook it gates commits whoever makes them, a terminal's or another
+  # tool's included, which its Claude Code side never sees. A clone without
+  # the script, a co-developer's, skips it rather than failing every commit.
+  # bash under a git hook is Git's, not WSL's; a hand run from PowerShell
+  # finds WSL's first, so put Git's usr\bin ahead of PATH for it, or run it
+  # from Git Bash.
+  - repo: local
+    hooks:
+      - id: identity-guard
+        name: Scan staged additions for denylisted identity strings
+        entry: bash -c 'f="${IDENTITY_GUARD:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/identity-guard.sh}"; [ -f "$f" ] || exit 0; exec bash "$f" --git-hook pre-commit' identity-guard
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+      - id: identity-guard-message
+        name: Scan the commit message for denylisted identity strings
+        entry: bash -c 'f="${IDENTITY_GUARD:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/identity-guard.sh}"; [ -f "$f" ] || exit 0; exec bash "$f" --git-hook commit-msg "$@"' identity-guard
+        language: system
+        always_run: true
+        stages: [commit-msg]
+      - id: identity-guard-push
+        name: Scan unpushed commits for denylisted identity strings
+        entry: bash -c 'f="${IDENTITY_GUARD:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/identity-guard.sh}"; [ -f "$f" ] || exit 0; exec bash "$f" --git-hook pre-push' identity-guard
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
