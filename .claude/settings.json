@@ -7,5 +7,8 @@
   },
   "worktree": {
     "baseRef": "head"
+  },
+  "enabledPlugins": {
+    "fabric@wardawgmalvicious": true
   }
 }
