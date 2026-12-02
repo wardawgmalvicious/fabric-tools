@@ -3,8 +3,13 @@
 A brief is an issue on the repo's board, one unit of work, written so a
 session with none of its writer's context can pick it up. `file-issue`
 files it from a draft whose frontmatter becomes the card's fields, its
-labels and its links, so the body restates none of them: edit the issue,
-never a file. No file lists the queue; this prints it from the board:
+labels and its links, so the body restates none of them. **Until the
+queue's cutover, an issue whose body opens "Filed from" mirrors a brief
+file under `docs/handoffs/execute/`, and while that file exists the file
+is the source**: edit it by CLAUDE.md § "Handoff briefs", never the
+issue, which the queue view leaves out meanwhile. An issue filed with no
+file is edited on the issue itself. No file lists the queue; this prints
+it from the board:
 
 ```bash
 uv run --no-project "${HANDOFF_STATUS_PY:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/triage-inbox/scripts/handoff-status.py}" . --no-inbox
