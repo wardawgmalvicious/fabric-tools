@@ -35,18 +35,20 @@ A branch is also what makes `/land` usable: its preflight requires `git branch -
 
 ## The push gate
 
-This repo is public and [.githooks/pre-push](.githooks/pre-push) is the last thing between a commit and that. Two checks, both documented at length in the script header:
+This repo is public and [.githooks/pre-push](.githooks/pre-push) is the
+last thing between a commit and that. It runs **identity-guard**, which
+runs at `pre-commit` too (staged additions, after the notebook scrub) and
+at `commit-msg` (the message, which nothing else reads and which cannot be
+fixed forward once pushed); at `pre-push` it reads the messages and added
+lines of every commit no remote has. It calls the deployed
+`~/.claude/hooks/identity-guard.sh` rather than vendoring a copy, so there
+is one reader of the denylist at `~/.config/identity-denylist.txt`. Absent
+script or absent list → skipped, not failed.
 
-1. **identity-guard** — runs at `pre-commit` (staged additions, after the notebook scrub), `commit-msg` (the message, which nothing else reads and which cannot be fixed forward once pushed) and `pre-push` (messages and added lines of every commit no remote has). It calls the deployed `~/.claude/hooks/identity-guard.sh` rather than vendoring a copy, so there is one reader of the denylist at `~/.config/identity-denylist.txt`. Absent script or absent list → skipped, not failed.
-2. **session gate** — refuses any push not issued from a Claude Code session (`CLAUDECODE=1`). The guard above matches only names already on its list; this covers the rest by making review a precondition. Nothing another harness wrote goes public unreviewed.
-
-**When a push is blocked by the session gate, do not reach for the override or `--no-verify` on your own** — the override exists for a human who has reviewed the commits:
-
-```bash
-git -c fabrictools.push=reviewed push <same arguments>
-```
-
-Review the unpushed commits first (`git log -p @{u}..`), and if they are clean, push normally from the session — `CLAUDECODE=1` is already set there, so the gate passes without an override.
+It matches only names already on its list, so a name it has never seen
+is the reviewer's to catch: read the unpushed commits
+(`git log -p @{u}..`) before a push. A push from any shell meets the same
+check.
 
 ## Handoff briefs
 
